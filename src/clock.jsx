@@ -1,145 +1,166 @@
-import React, { useEffect, useState } from 'react';
-import { TweenMax, Quart  } from 'gsap';
-import './clock.css';
-import './countdown.css';
+import { useEffect, useState } from 'react';
+import { FlipUnit, ClockColon } from './components/ClockUnits';
+import { animateDigit, checkFlipTime } from './utils/clockAnimations';
+import { THEME_CLASSES } from './utils/themeClasses';
 
-const FlipClock = () => {
-    const [time, setTime] = useState({
-        hours: new Date().getHours() % 12 || 12,
-        minutes: new Date().getMinutes(),
-        seconds: new Date().getSeconds(),
-        period: new Date().getHours() >= 12 ? 'PM' : 'AM'
-    });
+const FlipClock = ({ externalTime, themeMode = 'classic', is24Hour = false, setIs24Hour }) => {
+  const styles = THEME_CLASSES[themeMode];
 
-    useEffect(() => {
-        const interval = setInterval(() => {
-            const now = new Date();
-            const hours = now.getHours();
-            const period = hours >= 12 ? 'PM' : 'AM';
-            const adjustedHours = hours % 12 || 12;  // Converts 0 to 12 for 12 AM, 13 to 1 for PM, etc.
+  const [internalTime, setInternalTime] = useState(() => {
+    const now = new Date();
+    const hours = now.getHours();
+    return {
+      hours: hours % 12 || 12,
+      minutes: now.getMinutes(),
+      seconds: now.getSeconds(),
+      period: hours >= 12 ? 'PM' : 'AM',
+      dateStr: now.toLocaleDateString(undefined, {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }),
+    };
+  });
 
-            setTime({
-                hours: adjustedHours,
-                minutes: now.getMinutes(),
-                seconds: now.getSeconds(),
-                period
-            });
-        }, 1000);
+  useEffect(() => {
+    if (externalTime) return;
+    const interval = setInterval(() => {
+      const now = new Date();
+      const hours = now.getHours();
+      setInternalTime({
+        hours: hours % 12 || 12,
+        minutes: now.getMinutes(),
+        seconds: now.getSeconds(),
+        period: hours >= 12 ? 'PM' : 'AM',
+        dateStr: now.toLocaleDateString(undefined, {
+          weekday: 'long',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        }),
+      });
+    }, 1000);
 
-        return () => clearInterval(interval);
-    }, []);
+    return () => clearInterval(interval);
+  }, [externalTime]);
 
-    useEffect(() => {
-        const $hours = document.querySelectorAll('.bloc-time.hours .figure');
-        const $minutes = document.querySelectorAll('.bloc-time.min .figure');
-        const $seconds = document.querySelectorAll('.bloc-time.sec .figure');
+  const time = externalTime || internalTime;
 
-        const checkTime = (value, $el_1, $el_2) => {
-            const valStr = value.toString().padStart(2, '0');
-            const val_1 = valStr.charAt(0);
-            const val_2 = valStr.charAt(1);
+  useEffect(() => {
+    checkFlipTime(time.hours, document.querySelector('.hours-1'), document.querySelector('.hours-2'));
+    checkFlipTime(time.minutes, document.querySelector('.min-1'), document.querySelector('.min-2'));
+    checkFlipTime(time.seconds, document.querySelector('.sec-1'), document.querySelector('.sec-2'));
 
-            const fig_1_value = $el_1.querySelector('.top').textContent;
-            const fig_2_value = $el_2.querySelector('.top').textContent;
+    const elDay = document.querySelector('.cal-day');
+    const elMonth = document.querySelector('.cal-month');
 
-            if (fig_1_value !== val_1) animateFigure($el_1, val_1);
-            if (fig_2_value !== val_2) animateFigure($el_2, val_2);
-        };
+    if (elDay && time.dayName) {
+      const top = elDay.querySelector('.top');
+      if (top && top.textContent !== time.dayName) animateDigit(elDay, time.dayName);
+    }
+    if (elMonth && time.monthName) {
+      const top = elMonth.querySelector('.top');
+      if (top && top.textContent !== time.monthName) animateDigit(elMonth, time.monthName);
+    }
+    if (time.dayNumber) {
+      checkFlipTime(time.dayNumber, document.querySelector('.cal-date-1'), document.querySelector('.cal-date-2'));
+    }
+    if (time.year) {
+      const yrStr = time.year.toString().padStart(4, '0');
+      ['cal-year-1', 'cal-year-2', 'cal-year-3', 'cal-year-4'].forEach((cls, idx) => {
+        const el = document.querySelector(`.${cls}`);
+        if (el) {
+          const top = el.querySelector('.top');
+          if (top && top.textContent !== yrStr[idx]) animateDigit(el, yrStr[idx]);
+        }
+      });
+    }
+  }, [time]);
 
-        const animateFigure = ($el, value) => {
-            const $top = $el.querySelector('.top');
-            const $bottom = $el.querySelector('.bottom');
-            const $back_top = $el.querySelector('.top-back');
-            const $back_bottom = $el.querySelector('.bottom-back');
-
-            // Update back top and bottom values
-            $back_top.querySelector('span').textContent = value;
-            $back_bottom.querySelector('span').textContent = value;
-
-            // Animate top flip
-            TweenMax.to($top, 0.8, {
-                rotationX: '-180deg',
-                transformPerspective: 300,
-                ease: Quart.easeOut,
-                onComplete: function () {
-                    $top.textContent = value;
-                    $bottom.textContent = value;
-                    TweenMax.set($top, { rotationX: 0 });
-                }
-            });
-
-            // Animate back top flip
-            TweenMax.to($back_top, 0.8, {
-                rotationX: 0,
-                transformPerspective: 300,
-                ease: Quart.easeOut,
-                clearProps: 'all'
-            });
-        };
-
-        checkTime(time.hours, $hours[0], $hours[1]);
-        checkTime(time.minutes, $minutes[0], $minutes[1]);
-        checkTime(time.seconds, $seconds[0], $seconds[1]);
-
-    }, [time]);
-
-    return (
-        <div className="wrap clock">
-            <h1>Live <strong>Clock</strong></h1>
-            <div className="countdown">
-                <div className="bloc-time hours" data-init-value={time.hours}>
-                    <span className="count-title">Hours</span>
-                    <div className="figure hours hours-1">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                    <div className="figure hours hours-2">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                </div>
-                <div className="colon">:</div>
-                <div className="bloc-time min" data-init-value={time.minutes}>
-                    <span className="count-title">Minutes</span>
-                    <div className="figure min min-1">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                    <div className="figure min min-2">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                </div>
-                <div className="colon">:</div>
-                <div className="bloc-time sec" data-init-value={time.seconds}>
-                    <span className="count-title">Seconds</span>
-                    <div className="figure sec sec-1">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                    <div className="figure sec sec-2">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                </div>
-                <div className="am-pm-indicator">
-                    <span>{time.period}</span>
-                </div>
-            </div>
+  return (
+    <div className="flex flex-col items-center justify-center gap-5 md:gap-7 w-full max-w-4xl mx-auto py-2 sm:py-4">
+      {/* Calendar Strip */}
+      <div className={styles.tray} title={time.dateStr} aria-label={time.dateStr}>
+        <div className="flex flex-col items-center gap-1.5">
+          <span className={styles.pageLabel}>Day</span>
+          <div className="flip-figure flip-mini flip-wide cal-day">
+            <span className="top">{time.dayName || '---'}</span>
+            <span className="top-back"><span>{time.dayName || '---'}</span></span>
+            <span className="bottom"><span>{time.dayName || '---'}</span></span>
+            <span className="bottom-back"><span>{time.dayName || '---'}</span></span>
+          </div>
         </div>
-    );
+
+        <div className="flex flex-col items-center gap-1.5">
+          <span className={styles.pageLabel}>Month</span>
+          <div className="flip-figure flip-mini flip-wide cal-month">
+            <span className="top">{time.monthName || '---'}</span>
+            <span className="top-back"><span>{time.monthName || '---'}</span></span>
+            <span className="bottom"><span>{time.monthName || '---'}</span></span>
+            <span className="bottom-back"><span>{time.monthName || '---'}</span></span>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center gap-1.5">
+          <span className={styles.pageLabel}>Date</span>
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            {['cal-date-1', 'cal-date-2'].map((cls, idx) => (
+              <div key={cls} className={`flip-figure flip-mini ${cls}`}>
+                <span className="top">{(time.dayNumber || '00')[idx]}</span>
+                <span className="top-back"><span>{(time.dayNumber || '00')[idx]}</span></span>
+                <span className="bottom"><span>{(time.dayNumber || '00')[idx]}</span></span>
+                <span className="bottom-back"><span>{(time.dayNumber || '00')[idx]}</span></span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center gap-1.5">
+          <span className={styles.pageLabel}>Year</span>
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            {['cal-year-1', 'cal-year-2', 'cal-year-3', 'cal-year-4'].map((cls, idx) => (
+              <div key={cls} className={`flip-figure flip-mini ${cls}`}>
+                <span className="top">{(time.year || '2026')[idx]}</span>
+                <span className="top-back"><span>{(time.year || '2026')[idx]}</span></span>
+                <span className="bottom"><span>{(time.year || '2026')[idx]}</span></span>
+                <span className="bottom-back"><span>{(time.year || '2026')[idx]}</span></span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Flip Clock Board */}
+      <div className="relative py-2 sm:py-4 flex items-center justify-center">
+        <div className="flex items-center gap-2 sm:gap-4 md:gap-6">
+          <FlipUnit label="Hours" unitClass="hours" themeMode={themeMode} />
+          <ClockColon themeMode={themeMode} />
+          <FlipUnit label="Minutes" unitClass="min" themeMode={themeMode} />
+          <ClockColon themeMode={themeMode} />
+          <FlipUnit label="Seconds" unitClass="sec" themeMode={themeMode} />
+
+          {time.period && (
+            <div className="self-end pb-1 sm:pb-3 pl-1 sm:pl-2">
+              <span className={styles.periodBadge}>{time.period}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 12H / 24H Format Toggle (lives with Live Clock so navbar never shifts) */}
+      {setIs24Hour && (
+        <button
+          type="button"
+          onClick={() => setIs24Hour((prev) => !prev)}
+          title={is24Hour ? 'Switch to 12-hour format' : 'Switch to 24-hour format'}
+          className={styles.formatToggle}
+        >
+          {is24Hour ? '24-Hour Format' : '12-Hour Format'}
+        </button>
+      )}
+    </div>
+  );
 };
 
 export default FlipClock;

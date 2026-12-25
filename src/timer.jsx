@@ -1,155 +1,245 @@
-import React, { useEffect, useState } from 'react';
-import { TweenMax, Quart } from 'gsap';
-import './countdown.css';
-import './timer.css';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { Play, Pause, RotateCcw, Flag } from 'lucide-react';
+import { FlipUnit, CubeUnit, ClockColon } from './components/ClockUnits';
+import { checkFlipTime, checkCubeTime, resetCubeStateMap } from './utils/clockAnimations';
+import { THEME_CLASSES } from './utils/themeClasses';
 
-const Timer = () => {
-    const [time, setTime] = useState({ hours: 0, minutes: 0, seconds: 0, milliseconds: 0 });
-    const [isRunning, setIsRunning] = useState(false);
+const splitMilliseconds = (totalMs) => {
+  const clamped = Math.max(0, Math.floor(totalMs));
+  const hours = Math.floor(clamped / 3600000);
+  const minutes = Math.floor((clamped % 3600000) / 60000);
+  const seconds = Math.floor((clamped % 60000) / 1000);
+  const milliseconds = clamped % 1000;
+  return { hours, minutes, seconds, milliseconds };
+};
 
-    useEffect(() => {
-        let interval;
-        if (isRunning) {
-            interval = setInterval(() => {
-                setTime(prevTime => {
-                    let { hours, minutes, seconds, milliseconds } = prevTime;
-                    milliseconds += 10; // Increment milliseconds by 10
-                    if (milliseconds >= 1000) {
-                        milliseconds = 0; // Reset milliseconds
-                        seconds++; // Increment seconds
-                    }
-                    if (seconds >= 60) {
-                        seconds = 0; // Reset seconds
-                        minutes++; // Increment minutes
-                    }
-                    if (minutes >= 60) {
-                        minutes = 0; // Reset minutes
-                        hours++; // Increment hours
-                    }
-                    return { hours, minutes, seconds, milliseconds };
-                });
-            }, 10);
-        }
-        return () => clearInterval(interval);
-    }, [isRunning]);
+const formatLapTime = (ms) => {
+  const { hours, minutes, seconds, milliseconds } = splitMilliseconds(ms);
+  const hh = hours > 0 ? `${hours.toString().padStart(2, '0')}:` : '';
+  const mm = minutes.toString().padStart(2, '0');
+  const ss = seconds.toString().padStart(2, '0');
+  const cs = Math.floor(milliseconds / 10).toString().padStart(2, '0');
+  return `${hh}${mm}:${ss}.${cs}`;
+};
 
-    useEffect(() => {
-        const $hours = document.querySelectorAll('.bloc-time.hours .figure');
-        const $minutes = document.querySelectorAll('.bloc-time.min .figure');
-        const $seconds = document.querySelectorAll('.bloc-time.sec .figure');
+const Timer = ({ clockType = 'flip', themeMode = 'classic' }) => {
+  const styles = THEME_CLASSES[themeMode];
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [isRunning, setIsRunning] = useState(false);
+  const [laps, setLaps] = useState([]);
 
-        const checkTime = (value, $el_1, $el_2) => {
-            const valStr = value.toString().padStart(2, '0');
-            const val_1 = valStr.charAt(0);
-            const val_2 = valStr.charAt(1);
-            const fig_1_value = $el_1.querySelector('.top').textContent;
-            const fig_2_value = $el_2.querySelector('.top').textContent;
-            if (fig_1_value !== val_1) animateFigure($el_1, val_1);
-            if (fig_2_value !== val_2) animateFigure($el_2, val_2);
-        };
+  const accumulatedMsRef = useRef(0);
+  const startedAtRef = useRef(0);
+  const cubeStateRef = useRef({});
+  const isRunningRef = useRef(isRunning);
+  const elapsedRef = useRef(elapsedMs);
 
-        const animateFigure = ($el, value) => {
-            const $top = $el.querySelector('.top');
-            const $bottom = $el.querySelector('.bottom');
-            const $back_top = $el.querySelector('.top-back');
-            const $back_bottom = $el.querySelector('.bottom-back');
-            $back_top.querySelector('span').textContent = value;
-            $back_bottom.querySelector('span').textContent = value;
-            TweenMax.to($top, 0.8, {
-                rotationX: '-180deg',
-                transformPerspective: 300,
-                ease: Quart.easeOut,
-                onComplete: function () {
-                    $top.textContent = value;
-                    $bottom.textContent = value;
-                    TweenMax.set($top, { rotationX: 0 });
-                }
-            });
-            TweenMax.to($back_top, 0.8, {
-                rotationX: 0,
-                transformPerspective: 300,
-                ease: Quart.easeOut,
-                clearProps: 'all'
-            });
-        };
+  useEffect(() => {
+    isRunningRef.current = isRunning;
+  }, [isRunning]);
 
-        checkTime(time.hours, $hours[0], $hours[1]);
-        checkTime(time.minutes, $minutes[0], $minutes[1]);
-        checkTime(time.seconds, $seconds[0], $seconds[1]);
-    }, [time.hours, time.minutes, time.seconds]);
+  useEffect(() => {
+    elapsedRef.current = elapsedMs;
+  }, [elapsedMs]);
 
-    const handleStartStop = () => {
-        setIsRunning(prevState => !prevState);
+  const time = splitMilliseconds(elapsedMs);
+
+  useEffect(() => {
+    if (!isRunning) return;
+
+    startedAtRef.current = performance.now();
+    const interval = setInterval(() => {
+      const now = performance.now();
+      setElapsedMs(accumulatedMsRef.current + (now - startedAtRef.current));
+    }, 16);
+
+    return () => {
+      accumulatedMsRef.current += performance.now() - startedAtRef.current;
+      clearInterval(interval);
     };
+  }, [isRunning]);
 
-    const handleReset = () => {
-        setIsRunning(false);
-        setTime({ hours: 0, minutes: 0, seconds: 0, milliseconds: 0 });
+  useEffect(() => {
+    if (clockType !== 'cube') {
+      resetCubeStateMap(cubeStateRef.current);
+    }
+  }, [clockType]);
+
+  useEffect(() => {
+    if (clockType === 'cube') {
+      checkCubeTime(cubeStateRef.current, time.hours, 'tm-hours');
+      checkCubeTime(cubeStateRef.current, time.minutes, 'tm-min');
+      checkCubeTime(cubeStateRef.current, time.seconds, 'tm-sec');
+    } else {
+      checkFlipTime(time.hours, document.querySelector('.tm-hours-1'), document.querySelector('.tm-hours-2'));
+      checkFlipTime(time.minutes, document.querySelector('.tm-min-1'), document.querySelector('.tm-min-2'));
+      checkFlipTime(time.seconds, document.querySelector('.tm-sec-1'), document.querySelector('.tm-sec-2'));
+    }
+  }, [time.hours, time.minutes, time.seconds, clockType]);
+
+  const handleStartStop = useCallback(() => {
+    setIsRunning((prev) => !prev);
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setIsRunning(false);
+    accumulatedMsRef.current = 0;
+    startedAtRef.current = 0;
+    setElapsedMs(0);
+    setLaps([]);
+  }, []);
+
+  const handleLap = useCallback(() => {
+    const currentTotal = isRunningRef.current
+      ? accumulatedMsRef.current + (performance.now() - startedAtRef.current)
+      : elapsedRef.current;
+    if (currentTotal <= 0) return;
+
+    setLaps((prev) => {
+      const prevTotal = prev.length > 0 ? prev[0].totalMs : 0;
+      const splitMs = currentTotal - prevTotal;
+      return [{ id: prev.length + 1, splitMs, totalMs: currentTotal }, ...prev];
+    });
+  }, []);
+
+  // Keyboard shortcuts: Space (Start/Stop), L (Lap), R (Reset)
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const tag = e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.code === 'Space' && tag !== 'BUTTON' && tag !== 'A') {
+        e.preventDefault();
+        handleStartStop();
+      } else if (e.key === 'l' || e.key === 'L') {
+        handleLap();
+      } else if (e.key === 'r' || e.key === 'R') {
+        handleReset();
+      }
     };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleStartStop, handleLap, handleReset]);
 
-    return (
-        <div className="wrap timer">
-            <div className="btn">
-                <button onClick={handleStartStop}>{isRunning ? 'Stop' : 'Start'}</button>
-                <button onClick={handleReset}>Reset</button>
-            </div>
-            <h1><strong>Timer</strong></h1>
-            <div className="countdown">
-                <div className="bloc-time hours">
-                    <span className="count-title">Hours</span>
-                    <div className="figure hours hours-1">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                    <div className="figure hours hours-2">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                </div>
-                <div className="colon">:</div>
-                <div className="bloc-time min">
-                    <span className="count-title">Minutes</span>
-                    <div className="figure min min-1">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                    <div className="figure min min-2">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                </div>
-                <div className="colon">:</div>
-                <div className="bloc-time sec">
-                    <span className="count-title">Seconds</span>
-                    <div className="figure sec sec-1">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                    <div className="figure sec sec-2">
-                        <span className="top">0</span>
-                        <span className="top-back"><span>0</span></span>
-                        <span className="bottom">0</span>
-                        <span className="bottom-back"><span>0</span></span>
-                    </div>
-                </div>
-            </div>
-            <div className="milliseconds">
-                <span className="count-title">Milliseconds</span>
-                <br />
-                <span className='mscount'>{time.milliseconds.toString().padStart(3, '0')}</span>
-            </div>
+  const formattedMs = Math.floor(time.milliseconds / 10).toString().padStart(2, '0');
+
+  // Identify fastest & slowest lap splits when at least 2 laps are recorded
+  const hasLapComparison = laps.length >= 2;
+  const fastestSplit = hasLapComparison ? Math.min(...laps.map((l) => l.splitMs)) : null;
+  const slowestSplit = hasLapComparison ? Math.max(...laps.map((l) => l.splitMs)) : null;
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-4 md:gap-5 w-full max-w-4xl mx-auto py-2">
+      {/* Title */}
+      <div className="flex flex-col items-center gap-1 text-center">
+        <h1 className={styles.title}>
+          {clockType === 'cube' ? 'Cube' : 'Precision'}{' '}
+          {themeMode === 'classic' ? (
+            <span className="bg-gradient-to-r from-emerald-500 to-teal-500 bg-clip-text text-transparent">
+              Stopwatch
+            </span>
+          ) : (
+            <span className={`${styles.mutedText} font-medium`}>Stopwatch</span>
+          )}
+        </h1>
+        <p className={styles.subtitle}>
+          {clockType === 'cube'
+            ? 'Accurate millisecond tracking with 3D rolling dice cubes'
+            : 'Accurate millisecond tracking with responsive flip indicators'}
+        </p>
+      </div>
+
+      {/* Main Clock Container */}
+      <div className="relative py-2 sm:py-3 flex flex-col items-center justify-center gap-4 sm:gap-5">
+        <div className="flex items-center gap-3 sm:gap-6 md:gap-8">
+          {clockType === 'cube' ? (
+            <>
+              <CubeUnit label="Hours" unitClass="tm-hours" themeMode={themeMode} />
+              <ClockColon isCube themeMode={themeMode} />
+              <CubeUnit label="Minutes" unitClass="tm-min" themeMode={themeMode} />
+              <ClockColon isCube themeMode={themeMode} />
+              <CubeUnit label="Seconds" unitClass="tm-sec" themeMode={themeMode} />
+            </>
+          ) : (
+            <>
+              <FlipUnit label="Hours" unitClass="tm-hours" themeMode={themeMode} />
+              <ClockColon themeMode={themeMode} />
+              <FlipUnit label="Minutes" unitClass="tm-min" themeMode={themeMode} />
+              <ClockColon themeMode={themeMode} />
+              <FlipUnit label="Seconds" unitClass="tm-sec" themeMode={themeMode} />
+            </>
+          )}
         </div>
-    );
+
+        {/* Milliseconds Counter */}
+        <div className={styles.msBox}>
+          <span className={styles.msLabel}>MS</span>
+          <span className={styles.msValue}>{formattedMs}</span>
+        </div>
+      </div>
+
+      {/* Control Buttons */}
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={handleStartStop}
+          className={isRunning ? styles.btnStopTimer : styles.btnStartTimer}
+        >
+          {isRunning ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+          <span>{isRunning ? 'Stop' : 'Start'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleLap}
+          disabled={!isRunning && elapsedMs === 0}
+          className={styles.btnLap}
+        >
+          <Flag className="w-4 h-4" />
+          <span>Lap</span>
+        </button>
+
+        <button type="button" onClick={handleReset} className={styles.btnSecondary}>
+          <RotateCcw className="w-4 h-4" />
+          <span>Reset</span>
+        </button>
+      </div>
+
+      {/* Lap Times List */}
+      {laps.length > 0 && (
+        <div className={styles.lapCard}>
+          <div className={styles.lapInner}>
+            {laps.map((lap, index) => {
+              const isFastest = hasLapComparison && lap.splitMs === fastestSplit && fastestSplit !== slowestSplit;
+              const isSlowest = hasLapComparison && lap.splitMs === slowestSplit && fastestSplit !== slowestSplit;
+              const splitTone = isFastest
+                ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                : isSlowest
+                  ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                  : styles.lapSplit;
+
+              return (
+                <div
+                  key={lap.id}
+                  className={`${styles.lapRow} ${index > 0 && styles.lapRowDivider ? styles.lapRowDivider : ''}`}
+                >
+                  <span className={styles.lapId}>Lap {lap.id}</span>
+                  <span className={splitTone}>+{formatLapTime(lap.splitMs)}</span>
+                  <span className={styles.lapTotal}>{formatLapTime(lap.totalMs)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Keyboard Shortcut Hint (desktop) */}
+      <p className={`hidden sm:block text-[11px] font-mono ${styles.mutedText} opacity-75`}>
+        Space: Start / Stop · L: Lap · R: Reset
+      </p>
+    </div>
+  );
 };
 
 export default Timer;
